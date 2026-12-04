@@ -48,12 +48,84 @@ export const BLUEPRINT_LIMITS = {
   MAX_ATTENDANCE_NOTE: 200,
 };
 
+// Pure-JS SHA-256 fallback for contexts where crypto.subtle is unavailable
+function sha256Fallback(ascii: string): string {
+  const rightRotate = (value: number, amount: number) =>
+    (value >>> amount) | (value << (32 - amount));
+  const mathPow = Math.pow;
+  const maxWord = mathPow(2, 32);
+  let result = '';
+  const words: number[] = [];
+  const asciiBitLength = ascii.length * 8;
+  const hash: number[] = [];
+  const k: number[] = [];
+  let primeCounter = 0;
+  const isComposite: Record<number, boolean> = {};
+  for (let candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (let i = 0; i < 313; i += candidate) isComposite[i] = true;
+      hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+      k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+  ascii += '\x80';
+  while ((ascii.length % 64) - 56) ascii += '\x00';
+  for (let i = 0; i < ascii.length; i++) {
+    const j = ascii.charCodeAt(i);
+    words[i >> 2] |= j << (((3 - i) % 4) * 8);
+  }
+  words[words.length] = (asciiBitLength / maxWord) | 0;
+  words[words.length] = asciiBitLength;
+  for (let j = 0; j < words.length; ) {
+    const w = words.slice(j, (j += 16));
+    const oldHash = hash.slice(0);
+    for (let i = 0; i < 64; i++) {
+      const w15 = w[i - 15];
+      const w2 = w[i - 2];
+      const a = hash[0];
+      const e = hash[4];
+      const temp1 =
+        hash[7] +
+        (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+        ((e & hash[5]) ^ (~e & hash[6])) +
+        k[i] +
+        (w[i] =
+          i < 16
+            ? w[i]
+            : (w[i - 16] +
+                (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                w[i - 7] +
+                (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
+              0);
+      const temp2 =
+        (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+        ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash.unshift((temp1 + temp2) | 0);
+      hash[4] = (hash[4] + temp1) | 0;
+      hash.pop();
+    }
+    for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+  }
+  for (let i = 0; i < 8; i++) {
+    for (let j = 3; j + 1; j--) {
+      const b = (hash[i] >> (j * 8)) & 255;
+      result += (b < 16 ? '0' : '') + b.toString(16);
+    }
+  }
+  return result;
+}
+
 export async function hashPinClient(pin: string): Promise<string> {
-  const bytes = new TextEncoder().encode(pin.trim());
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  const clean = pin.trim();
+  if (globalThis.crypto?.subtle) {
+    const bytes = new TextEncoder().encode(clean);
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  const utf8 = unescape(encodeURIComponent(clean));
+  return sha256Fallback(utf8);
 }
 
 function addDaysToDateKey(dateKey: string, delta: number): string {
@@ -63,27 +135,40 @@ function addDaysToDateKey(dateKey: string, delta: number): string {
 }
 
 function makeDocId(prefix: string): string {
-  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-  return `${prefix}-${rand}`;
+  const raw =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${raw.slice(0, 12)}`;
 }
 
 export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<void> {
   const ownerUid = firebaseUser.uid;
   const prefix = ownerUid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10) || 'ws';
 
-  let existingSnap;
+  let existingPositions;
+  let existingEmployees;
+  let existingSchedules;
   try {
-    const q = query(collection(db, 'positions'), where('ownerUid', '==', ownerUid));
-    existingSnap = await getDocs(q);
+    [existingPositions, existingEmployees, existingSchedules] = await Promise.all([
+      getDocs(query(collection(db, 'positions'), where('ownerUid', '==', ownerUid))),
+      getDocs(query(collection(db, 'employees'), where('ownerUid', '==', ownerUid))),
+      getDocs(query(collection(db, 'workSchedules'), where('ownerUid', '==', ownerUid))),
+    ]);
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'positions');
+    handleFirestoreError(err, OperationType.LIST, 'workspace-check');
   }
 
-  if (!existingSnap.empty) return;
+  if (!existingPositions.empty && !existingEmployees.empty && !existingSchedules.empty) {
+    return;
+  }
 
   const today = getTodayDateKey();
   const curMonth = getCurrentMonthKey();
   const defaultPinHash = await hashPinClient('123456');
+
+  const existingPosIds = new Set(existingPositions.docs.map((d) => d.id));
+  const fallbackPosId = existingPositions.docs[0]?.id;
 
   const posMgrId = `${prefix}_pos-mgr`;
   const posOpsId = `${prefix}_pos-ops`;
@@ -98,6 +183,7 @@ export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<
   const schedId = `${prefix}_default`;
 
   const batch = writeBatch(db);
+  let writeCount = 0;
 
   // 1. Positions
   const positionsSeed = [
@@ -107,15 +193,53 @@ export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<
     { id: posLogId, title: 'Koordinator Logistik', department: 'Logistik', dailyRate: 100000 },
   ];
   for (const pos of positionsSeed) {
-    batch.set(doc(db, 'positions', pos.id), {
-      ...pos,
+    if (!existingPosIds.has(pos.id)) {
+      batch.set(doc(db, 'positions', pos.id), {
+        ...pos,
+        ownerUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      existingPosIds.add(pos.id);
+      writeCount++;
+    }
+  }
+
+  // 2. Work Schedule (if missing)
+  if (existingSchedules.empty) {
+    batch.set(doc(db, 'workSchedules', schedId), {
+      id: schedId,
       ownerUid,
+      workDays: [1, 2, 3, 4, 5, 6],
+      checkInTime: '08:00',
+      checkOutTime: '17:00',
+      lateToleranceMinutes: 15,
+      holidays: [
+        { date: '2026-12-25', label: 'Hari Raya Natal' },
+        { date: '2027-01-01', label: 'Tahun Baru Masehi' },
+      ],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    writeCount++;
   }
 
-  // 2. Employees (Demo Manager + Demo Employee + 2 colleagues)
+  // If employees already exist, commit any missing positions/schedule and return
+  if (!existingEmployees.empty) {
+    if (writeCount > 0) {
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'workspace-seed-partial');
+      }
+    }
+    return;
+  }
+
+  const resolvePosId = (preferred: string) =>
+    existingPosIds.has(preferred) ? preferred : (fallbackPosId ?? preferred);
+
+  // 3. Employees (Demo Manager + Demo Employee + 2 colleagues)
   const employeesSeed = [
     {
       id: empMgrId,
@@ -126,7 +250,7 @@ export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<
       phone: '0812-3456-7801',
       pinHash: defaultPinHash,
       role: 'manager',
-      positionId: posMgrId,
+      positionId: resolvePosId(posMgrId),
       positionTitle: 'Manajer HR & Operasional',
       department: 'Manajemen',
       dailyRate: 100000,
@@ -143,7 +267,7 @@ export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<
       phone: '0813-9876-5401',
       pinHash: defaultPinHash,
       role: 'employee',
-      positionId: posOpsId,
+      positionId: resolvePosId(posOpsId),
       positionTitle: 'Staf Operasional Lapangan',
       department: 'Operasional',
       dailyRate: 100000,
@@ -160,7 +284,7 @@ export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<
       phone: '0815-4433-2211',
       pinHash: defaultPinHash,
       role: 'employee',
-      positionId: posFinId,
+      positionId: resolvePosId(posFinId),
       positionTitle: 'Staf Administrasi & Keuangan',
       department: 'Keuangan',
       dailyRate: 100000,
@@ -177,7 +301,7 @@ export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<
       phone: '0817-8899-0012',
       pinHash: defaultPinHash,
       role: 'employee',
-      positionId: posLogId,
+      positionId: resolvePosId(posLogId),
       positionTitle: 'Koordinator Logistik',
       department: 'Logistik',
       dailyRate: 100000,
@@ -193,22 +317,6 @@ export async function seedWorkspaceIfEmpty(firebaseUser: FirebaseUser): Promise<
       updatedAt: serverTimestamp(),
     });
   }
-
-  // 3. Work Schedule
-  batch.set(doc(db, 'workSchedules', schedId), {
-    id: schedId,
-    ownerUid,
-    workDays: [1, 2, 3, 4, 5, 6],
-    checkInTime: '08:00',
-    checkOutTime: '17:00',
-    lateToleranceMinutes: 15,
-    holidays: [
-      { date: '2026-12-25', label: 'Hari Raya Natal' },
-      { date: '2027-01-01', label: 'Tahun Baru Masehi' },
-    ],
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
 
   // 4. Attendance seed (past days for EMP-001 + today Check-In for EMP-002)
   const budiSampleAvatar = '/src/assets/images/avatar_employee_demo_1796345937606.jpg';

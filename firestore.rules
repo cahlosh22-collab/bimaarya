@@ -33,9 +33,10 @@ service cloud.firestore {
     }
     function isMatchedEmployee(data) {
       return isVerifiedUser() &&
-        data.employeeEmail is string &&
-        request.auth.token.email is string &&
-        data.employeeEmail == request.auth.token.email;
+        request.auth.token.email is string && (
+          (data.employeeEmail is string && data.employeeEmail == request.auth.token.email) ||
+          (data.email is string && data.email == request.auth.token.email)
+        );
     }
     function isOptionalString(data, key, maxLen) {
       return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);

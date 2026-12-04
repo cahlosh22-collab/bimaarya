@@ -83,6 +83,18 @@ export const LoginView: React.FC<LoginViewProps> = ({
       setError('Login Google dibatalkan sebelum selesai. Silakan coba lagi.');
       return;
     }
+    if (code === 'auth/network-request-failed') {
+      setError('Koneksi jaringan ke Firebase terputus. Periksa internet Anda lalu coba lagi.');
+      return;
+    }
+    if (code === 'auth/operation-not-allowed') {
+      setError('Metode Login Google belum aktif di proyek Firebase Authentication ini.');
+      return;
+    }
+    if (code === 'auth/internal-error') {
+      setError('Terjadi kendala sementara pada popup Google Login. Muat ulang halaman lalu coba lagi.');
+      return;
+    }
     setError(err instanceof Error ? err.message : fallbackMessage);
   }, []);
 
@@ -114,7 +126,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         employees.find((e) => e.role === role && e.status === 'active');
 
       if (!found) {
-        setError('Data demo sedang disiapkan di Firestore. Mohon tunggu sebentar lalu coba lagi.');
+        setError('Akun demo tidak ditemukan di workspace ini. Klik "Coba Muat Ulang Data Cloud" atau periksa data karyawan.');
         return;
       }
       onSelectUser(found);
@@ -163,6 +175,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
         await onGoogleSignIn();
         return;
       }
+      if (employees.length === 0) {
+        setPendingIntent('form');
+        onRetryWorkspace?.();
+        return;
+      }
       await executeFormLogin();
     } catch (err) {
       setPendingIntent(null);
@@ -180,6 +197,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
       if (!firebaseUser) {
         setPendingIntent(role);
         await onGoogleSignIn();
+        return;
+      }
+      if (employees.length === 0) {
+        setPendingIntent(role);
+        onRetryWorkspace?.();
         return;
       }
       executeDemoLogin(role);

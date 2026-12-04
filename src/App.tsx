@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import type {
   AttendanceRecord,
   Employee,
@@ -53,13 +53,18 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // 2. Seed initial workspace if empty, then attach real-time onSnapshot listeners
+  // 2. Initialize workspace & attach real-time Firestore onSnapshot listeners
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    if (!firebaseUser) return;
+    if (!firebaseUser.emailVerified) {
+      setWorkspaceError('Email akun Google Anda belum terverifikasi. Gunakan akun Google yang terverifikasi.');
+      return;
+    }
 
     let cancelled = false;
     const unsubscribers: (() => void)[] = [];
     const uid = firebaseUser.uid;
+    const userEmail = firebaseUser.email ?? '';
 
     const captureSnapshotError = (err: unknown, path: string) => {
       try {
@@ -73,6 +78,7 @@ export default function App() {
           } catch {
             setWorkspaceError(msg);
           }
+          setWorkspaceLoading(false);
         }
       }
     };
@@ -81,8 +87,82 @@ export default function App() {
       setWorkspaceLoading(true);
       setWorkspaceError(null);
       try {
+        // Check whether this Google user already owns a workspace; if not, check if invited as an employee
+        const ownPositionsSnap = await getDocs(
+          query(collection(db, 'positions'), where('ownerUid', '==', uid)),
+        );
+        if (cancelled) return;
+
+        let matchedExternalEmp: Employee | null = null;
+        if (ownPositionsSnap.empty && userEmail) {
+          try {
+            const empSnap = await getDocs(
+              query(collection(db, 'employees'), where('email', '==', userEmail)),
+            );
+            const candidates = empSnap.docs.map((d) => d.data() as Employee);
+            matchedExternalEmp =
+              candidates.find((c) => c.ownerUid !== uid && c.status === 'active') ?? null;
+          } catch {
+            // Fall through to workspace owner flow
+          }
+        }
+
+        if (cancelled) return;
+
+        if (matchedExternalEmp) {
+          let firstEmployeesLoaded = false;
+          const matchedEmail = matchedExternalEmp.email;
+
+          unsubscribers.push(
+            onSnapshot(
+              query(collection(db, 'employees'), where('email', '==', matchedEmail)),
+              (snap) => {
+                setEmployees(snap.docs.map((d) => d.data() as Employee));
+                if (!firstEmployeesLoaded) {
+                  firstEmployeesLoaded = true;
+                  if (!cancelled) setWorkspaceLoading(false);
+                }
+              },
+              (err) => captureSnapshotError(err, 'employees'),
+            ),
+          );
+
+          unsubscribers.push(
+            onSnapshot(
+              query(collection(db, 'attendance'), where('employeeEmail', '==', matchedEmail)),
+              (snap) => {
+                setAttendance(snap.docs.map((d) => d.data() as AttendanceRecord));
+              },
+              (err) => captureSnapshotError(err, 'attendance'),
+            ),
+          );
+
+          unsubscribers.push(
+            onSnapshot(
+              query(collection(db, 'leaveRequests'), where('employeeEmail', '==', matchedEmail)),
+              (snap) => {
+                setLeaves(snap.docs.map((d) => d.data() as LeaveRequest));
+              },
+              (err) => captureSnapshotError(err, 'leaveRequests'),
+            ),
+          );
+
+          unsubscribers.push(
+            onSnapshot(
+              query(collection(db, 'payrollRecords'), where('employeeEmail', '==', matchedEmail)),
+              (snap) => {
+                setPayrollRecords(snap.docs.map((d) => d.data() as PayrollItem));
+              },
+              (err) => captureSnapshotError(err, 'payrollRecords'),
+            ),
+          );
+          return;
+        }
+
         await seedWorkspaceIfEmpty(firebaseUser!);
         if (cancelled) return;
+
+        let firstEmployeesLoaded = false;
 
         unsubscribers.push(
           onSnapshot(
@@ -107,6 +187,10 @@ export default function App() {
                   .map((d) => d.data() as Employee)
                   .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode)),
               );
+              if (!firstEmployeesLoaded) {
+                firstEmployeesLoaded = true;
+                if (!cancelled) setWorkspaceLoading(false);
+              }
             },
             (err) => captureSnapshotError(err, 'employees'),
           ),
@@ -161,9 +245,8 @@ export default function App() {
           } catch {
             setWorkspaceError(msg);
           }
+          setWorkspaceLoading(false);
         }
-      } finally {
-        if (!cancelled) setWorkspaceLoading(false);
       }
     }
 
@@ -197,6 +280,8 @@ export default function App() {
     setPortal('employee');
   };
 
+  const workspaceOwnerUid = activeUser?.ownerUid ?? firebaseUser?.uid ?? '';
+
   return (
     <>
       {!firebaseUser || !activeUser ? (
@@ -213,7 +298,7 @@ export default function App() {
         />
       ) : portal === 'backoffice' && activeUser.role === 'manager' ? (
         <BackofficePanel
-          ownerUid={firebaseUser.uid}
+          ownerUid={workspaceOwnerUid}
           user={activeUser}
           employees={employees}
           positions={positions}
@@ -226,7 +311,7 @@ export default function App() {
         />
       ) : (
         <EmployeePWA
-          ownerUid={firebaseUser.uid}
+          ownerUid={workspaceOwnerUid}
           user={activeUser}
           employees={employees}
           schedule={schedule}
