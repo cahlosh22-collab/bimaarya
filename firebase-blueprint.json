@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "Position": {
+      "title": "Position",
+      "description": "Master jabatan dan tarif gaji harian standar karyawan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerUid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "dailyRate": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "title", "department", "dailyRate", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Data profil karyawan, jabatan, peran, dan tarif gaji harian",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerUid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "employeeCode": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[A-Z0-9_-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "pinHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "role": { "type": "string", "enum": ["employee", "manager"] },
+        "positionId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "positionTitle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "dailyRate": { "type": "number" },
+        "joinDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "avatarUrl": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "employeeCode",
+        "fullName",
+        "email",
+        "phone",
+        "pinHash",
+        "role",
+        "positionId",
+        "positionTitle",
+        "department",
+        "dailyRate",
+        "joinDate",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkSchedule": {
+      "title": "WorkSchedule",
+      "description": "Konfigurasi hari kerja aktif, jam masuk/pulang, toleransi keterlambatan, dan hari libur",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerUid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "workDays": { "type": "array" },
+        "checkInTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "checkOutTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "lateToleranceMinutes": { "type": "number" },
+        "holidays": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "workDays",
+        "checkInTime",
+        "checkOutTime",
+        "lateToleranceMinutes",
+        "holidays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Catatan Check-In dan Check-Out karyawan dengan foto selfie dan koordinat GPS",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerUid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "employeeId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "employeeCode": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "employeeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "employeeEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "positionTitle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "checkInAt": { "type": "string", "maxLength": 40 },
+        "checkInSelfie": { "type": "string", "maxLength": 80000 },
+        "checkInLat": { "type": "number" },
+        "checkInLng": { "type": "number" },
+        "checkInAccuracy": { "type": "number" },
+        "checkInLocationLabel": { "type": "string", "maxLength": 160 },
+        "checkOutAt": { "type": "string", "maxLength": 40 },
+        "checkOutSelfie": { "type": "string", "maxLength": 80000 },
+        "checkOutLat": { "type": "number" },
+        "checkOutLng": { "type": "number" },
+        "checkOutAccuracy": { "type": "number" },
+        "checkOutLocationLabel": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Hadir", "Terlambat", "Izin"] },
+        "dailyWageEarned": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "employeeId",
+        "employeeCode",
+        "employeeName",
+        "employeeEmail",
+        "positionTitle",
+        "dateKey",
+        "checkInAt",
+        "checkInSelfie",
+        "checkInLocationLabel",
+        "status",
+        "dailyWageEarned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Pengajuan cuti karyawan dan status persetujuan manajer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerUid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "employeeId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "employeeCode": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "employeeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "employeeEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "positionTitle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "leaveType": { "type": "string", "enum": ["Tahunan", "Sakit", "Izin"] },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "endDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "totalDays": { "type": "number" },
+        "reason": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["Menunggu", "Disetujui", "Ditolak"] },
+        "reviewerUid": { "type": "string", "maxLength": 128 },
+        "reviewerName": { "type": "string", "maxLength": 80 },
+        "reviewerNote": { "type": "string", "maxLength": 300 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "employeeId",
+        "employeeCode",
+        "employeeName",
+        "employeeEmail",
+        "positionTitle",
+        "leaveType",
+        "startDate",
+        "endDate",
+        "totalDays",
+        "reason",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PayrollRecord": {
+      "title": "PayrollRecord",
+      "description": "Rekap dan status pembayaran payroll harian karyawan per bulan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ownerUid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "employeeId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "employeeCode": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "employeeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "employeeEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "periodMonth": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "daysPresent": { "type": "number" },
+        "dailyRate": { "type": "number" },
+        "bonus": { "type": "number" },
+        "deduction": { "type": "number" },
+        "totalPay": { "type": "number" },
+        "status": { "type": "string", "enum": ["Draft", "Final", "Dibayar"] },
+        "paidAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "employeeId",
+        "employeeCode",
+        "employeeName",
+        "employeeEmail",
+        "periodMonth",
+        "daysPresent",
+        "dailyRate",
+        "bonus",
+        "deduction",
+        "totalPay",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/positions/{positionId}": {
+      "schema": { "$ref": "#/entities/Position" },
+      "description": "Koleksi master jabatan dan tarif harian"
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Koleksi data karyawan dan akun demo/workspace"
+    },
+    "/workSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/WorkSchedule" },
+      "description": "Koleksi jadwal hari kerja, jam masuk/pulang, dan hari libur"
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/Attendance" },
+      "description": "Koleksi presensi Check-In/Check-Out foto selfie dan GPS"
+    },
+    "/leaveRequests/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Koleksi pengajuan cuti karyawan dan persetujuan manajer"
+    },
+    "/payrollRecords/{payrollId}": {
+      "schema": { "$ref": "#/entities/PayrollRecord" },
+      "description": "Koleksi catatan payroll harian bulanan"
+    }
+  }
+}

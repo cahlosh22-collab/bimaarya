@@ -1,0 +1,6 @@
+{
+  "name": "SinarKerja HRM",
+  "description": "Aplikasi HRM terpadu dengan Mobile PWA Karyawan (Check-In & Check-Out foto selfie + GPS) dan Panel Backoffice Manajemen dengan Payroll harian Rp 100.000/hari.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
