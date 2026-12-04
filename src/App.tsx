@@ -21,6 +21,8 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   const [activeEmployeeId, setActiveEmployeeId] = useState<string | null>(null);
   const [portal, setPortal] = useState<'employee' | 'backoffice'>('employee');
@@ -38,6 +40,7 @@ export default function App() {
       setFirebaseUser(u);
       setAuthLoading(false);
       if (!u) {
+        setWorkspaceError(null);
         setActiveEmployeeId(null);
         setPositions([]);
         setEmployees([]);
@@ -58,8 +61,25 @@ export default function App() {
     const unsubscribers: (() => void)[] = [];
     const uid = firebaseUser.uid;
 
+    const captureSnapshotError = (err: unknown, path: string) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (!cancelled) {
+          const msg = wrapped instanceof Error ? wrapped.message : String(wrapped);
+          try {
+            const parsed = JSON.parse(msg) as { error?: string };
+            setWorkspaceError(parsed.error || 'Gagal menyinkronkan data Cloud Firestore.');
+          } catch {
+            setWorkspaceError(msg);
+          }
+        }
+      }
+    };
+
     async function initRealtimeWorkspace() {
       setWorkspaceLoading(true);
+      setWorkspaceError(null);
       try {
         await seedWorkspaceIfEmpty(firebaseUser!);
         if (cancelled) return;
@@ -74,7 +94,7 @@ export default function App() {
                   .sort((a, b) => a.title.localeCompare(b.title)),
               );
             },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'positions'),
+            (err) => captureSnapshotError(err, 'positions'),
           ),
         );
 
@@ -88,7 +108,7 @@ export default function App() {
                   .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode)),
               );
             },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'employees'),
+            (err) => captureSnapshotError(err, 'employees'),
           ),
         );
 
@@ -99,7 +119,7 @@ export default function App() {
               const first = snap.docs[0]?.data() as WorkSchedule | undefined;
               setSchedule(first ?? null);
             },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'workSchedules'),
+            (err) => captureSnapshotError(err, 'workSchedules'),
           ),
         );
 
@@ -109,7 +129,7 @@ export default function App() {
             (snap) => {
               setAttendance(snap.docs.map((d) => d.data() as AttendanceRecord));
             },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'attendance'),
+            (err) => captureSnapshotError(err, 'attendance'),
           ),
         );
 
@@ -119,7 +139,7 @@ export default function App() {
             (snap) => {
               setLeaves(snap.docs.map((d) => d.data() as LeaveRequest));
             },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'leaveRequests'),
+            (err) => captureSnapshotError(err, 'leaveRequests'),
           ),
         );
 
@@ -129,9 +149,19 @@ export default function App() {
             (snap) => {
               setPayrollRecords(snap.docs.map((d) => d.data() as PayrollItem));
             },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'payrollRecords'),
+            (err) => captureSnapshotError(err, 'payrollRecords'),
           ),
         );
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : 'Gagal menyiapkan workspace Firestore.';
+          try {
+            const parsed = JSON.parse(msg) as { error?: string };
+            setWorkspaceError(parsed.error || msg);
+          } catch {
+            setWorkspaceError(msg);
+          }
+        }
       } finally {
         if (!cancelled) setWorkspaceLoading(false);
       }
@@ -143,7 +173,7 @@ export default function App() {
       cancelled = true;
       unsubscribers.forEach((u) => u());
     };
-  }, [firebaseUser]);
+  }, [firebaseUser, retryTick]);
 
   const activeUser = employees.find((e) => e.id === activeEmployeeId) ?? null;
 
@@ -174,9 +204,11 @@ export default function App() {
           firebaseUser={firebaseUser}
           authLoading={authLoading}
           workspaceLoading={workspaceLoading}
+          workspaceError={workspaceError}
           employees={employees}
           onGoogleSignIn={handleGoogleSignIn}
           onGoogleSignOut={handleGoogleSignOut}
+          onRetryWorkspace={() => setRetryTick((t) => t + 1)}
           onSelectUser={handleSelectEmployee}
         />
       ) : portal === 'backoffice' && activeUser.role === 'manager' ? (
